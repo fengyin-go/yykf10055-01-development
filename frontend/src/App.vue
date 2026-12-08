@@ -3,7 +3,13 @@
     <aside class="app-side">
       <h1 class="app-title">展会布展调度台</h1>
       <nav class="nav-list">
-        <RouterLink v-for="item in navItems" :key="item.path" :to="item.path" class="nav-item">
+        <RouterLink
+          v-for="item in navItems"
+          :key="item.path"
+          :to="item.path"
+          class="nav-item"
+          :data-testid="item.testId"
+        >
           {{ item.label }}
         </RouterLink>
       </nav>
@@ -18,5 +24,30 @@
 </template>
 
 <script setup lang="ts">
-const navItems = [{ label: "运营概览", path: "/" }, { label: "展会登记", path: "/expo" }, { label: "展厅划分", path: "/hall" }, { label: "展位分配", path: "/booth" }, { label: "物料清单", path: "/material" }, { label: "物流排期", path: "/transport" }, { label: "搭建团队", path: "/contractor" }, { label: "电力配置", path: "/electric" }, { label: "网络布线", path: "/network" }, { label: "导视系统", path: "/signage" }, { label: "安保排班", path: "/security" }, { label: "保洁安排", path: "/clean" }, { label: "进场时序", path: "/movein" }, { label: "撤展安排", path: "/moveout" }, { label: "签到手环", path: "/checkin" }, { label: "变更通知", path: "/change" }, { label: "进度看板", path: "/progress" }, { label: "验收记录", path: "/inspect" }, { label: "策展交接", path: "/handover" }, { label: "布展终版", path: "/final" }, { label: "布展日报", path: "/report" }]
+type NavItem = { label: string; path: string; testId?: string }
+
+const navItems: NavItem[] = [
+  { label: "运营概览", path: "/" },
+  { label: "展会登记", path: "/expo" },
+  { label: "展厅划分", path: "/hall" },
+  { label: "展位分配", path: "/booth" },
+  { label: "物料清单", path: "/material" },
+  { label: "物流排期", path: "/transport" },
+  { label: "卸货口占用", path: "/dock-occupancy", testId: "nav-dock-occupancy" },
+  { label: "搭建团队", path: "/contractor" },
+  { label: "电力配置", path: "/electric" },
+  { label: "网络布线", path: "/network" },
+  { label: "导视系统", path: "/signage" },
+  { label: "安保排班", path: "/security" },
+  { label: "保洁安排", path: "/clean" },
+  { label: "进场时序", path: "/movein" },
+  { label: "撤展安排", path: "/moveout" },
+  { label: "签到手环", path: "/checkin" },
+  { label: "变更通知", path: "/change" },
+  { label: "进度看板", path: "/progress" },
+  { label: "验收记录", path: "/inspect" },
+  { label: "策展交接", path: "/handover" },
+  { label: "布展终版", path: "/final" },
+  { label: "布展日报", path: "/report" },
+]
 </script>

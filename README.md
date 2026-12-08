@@ -71,6 +71,40 @@ npm run dev
 | 布展终版 | `final` | 布展终版 | 采用方案、电力版本、导视版本 |
 | 布展日报 | `report` | 日报 | 日报日期、完成事项、待办事项 |
 
+## 卸货口占用视图与卸货进场联（S11）
+
+物流排期新增按「场馆 + 卸货口 + 时段」核对占用的专用视图，前端入口为左侧导航「卸货口占用」
+（路由 `/dock-occupancy`），物流排期页右上角也有「卸货口占用视图」按钮。视图默认展示
+固定验收场景日 `2026-12-08`：北馆北2（`北2`）`08:20–08:40` 被甲车运单
+`TRAN-20261208-JIA` 预约，乙车 `TRAN-20261208-YI` 同口同时段撞口，其卸货进场联
+`XHL-20261208-B2-YI` 已获北2入口受理、尚未到口核销；北馆北1 该时段名额容量 2、
+丙车已占 1（仅剩 1 个名额）；南馆南2 同时段有丁车预约，与北馆北2 同编号但馆别不同，
+占用严格按 `(场馆, 口编号)` 隔离，互不串占。
+
+后端领域逻辑集中在 `backend/app/services/dock.py`，路由在 `backend/app/routers/dock.py`
+（先于通用资源路由注册，避免 `/api/dock/occupancy` 被 `/{module}/{entry_id}` 吞掉），
+状态存于 `dock_work` 模块的聚合文档（卸货口、时段名额、进场联、实际到口记录、改派凭据、事件流），
+改派同时在一个 `BEGIN IMMEDIATE` 多模块事务内更新聚合文档与 `transport` 运单改派标记。
+
+主要接口（均返回 `{ ok, message, ... }`，业务拒绝为 HTTP 200 + `ok:false`）：
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /api/dock/occupancy?hall=&dock=&start=&end=&date=` | 按馆/口/时段查占用块与运单、进场联；别名 `/api/dock-occupancy`、`/api/transport/dock-occupancy` |
+| `GET /api/dock` | 卸货口、名额、联、到口记录、改派凭据、事件流全量状态 |
+| `POST /api/dock/permits/sign` | 签出卸货进场联（可按 `transport_id`/`role`/登记编号 派生）；暂停口拒签 |
+| `POST /api/dock/permits/{联号或id}/accept` | 入口受理到口请求（幂等） |
+| `POST /api/dock/permits/{联号或id}/verify` | 门岗到口核销，记录实际到口时间与原卸货口；已核销重试幂等、只保留一条到口记录；已取消联拒绝入场 |
+| `POST /api/dock/permits/{联号或id}/cancel` | 取消原联；已核销联不可取消 |
+| `POST /api/dock/docks/{北2或id}/suspend` / `resume` | 暂停/恢复卸货口；暂停口不再接收新联，但已受理原联仍可核销 |
+| `POST /api/dock/reassign` | 实际办理改派并签发 `GP-` 改派凭据；事务内原子校验时段名额，同一份名额不会发给两车两次；支持 `cancel_source` 同事务取消原联 |
+| `GET /api/dock/arrivals` / `/reassignments` / `/events` | 到口记录、改派台账、事件流 |
+| `POST /api/dock/reset` | 复位 S11 验收场景（验收/演示用） |
+
+关键不变量：暂停只拦新联、不拦已受理联的核销；北1 最后一个名额由改派事务串行发放，
+并发抢名额恰好一笔成功；乙车无论走「原联核销」还是「取消原联 + 改派凭据重新入场」，
+都只产生一条实际到口记录，且记录始终保留 `原卸货口=北2`；已取消联的重试核销一律拒绝。
+
 ## 约定
 
 - 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由。

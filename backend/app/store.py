@@ -15,6 +15,9 @@ class Store:
         self.path = Path(os.environ.get("WORKBENCH_DB", "runtime/workbench.sqlite3"))
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.active = ContextVar("workbench_transaction", default=None)
+        # 多模块写事务：一个连接、一次 BEGIN IMMEDIATE 同时持有多个模块的 JSON 快照，
+        # 业务动作（如改派同时落改派凭据与运单改派标记）在同一事务内提交。
+        self.multi_active = ContextVar("workbench_multi_transaction", default=None)
         with closing(self.connect()) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS modules (name TEXT PRIMARY KEY, records TEXT NOT NULL)"
@@ -37,13 +40,38 @@ class Store:
             records = self.read(db, module)
             token = self.active.set((db, module, records))
             try:
-                yield
+                yield records
                 db.execute(
                     "UPDATE modules SET records=? WHERE name=?",
                     (json.dumps(records, ensure_ascii=False), module),
                 )
             finally:
                 self.active.reset(token)
+
+    @contextmanager
+    def edit_many(self, modules: list[str]):
+        """跨模块写事务：所有模块的记录快照在同一个连接/事务中读出并在退出时统一落库。
+
+        先执行 BEGIN IMMEDIATE 拿到写锁再读快照，因此并发请求会在锁上排队，
+        后到者读到的是前者已提交的结果——名额检查与分配因此是原子的。
+        """
+        with closing(self.connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            snapshots = {module: self.read(db, module) for module in modules}
+            token = self.multi_active.set((db, snapshots))
+            try:
+                yield snapshots
+                for module, records in snapshots.items():
+                    db.execute(
+                        "UPDATE modules SET records=? WHERE name=?",
+                        (json.dumps(records, ensure_ascii=False), module),
+                    )
+                db.commit()
+            except Exception:
+                db.rollback()
+                raise
+            finally:
+                self.multi_active.reset(token)
 
     @staticmethod
     def read(db, module):
@@ -56,6 +84,12 @@ class Store:
         return sorted(SEED_ROWS)
 
     def rows(self, module):
+        multi = self.multi_active.get()
+        if multi is not None:
+            db, snapshots = multi
+            if module in snapshots:
+                return snapshots[module]
+            return self.read(db, module)
         active = self.active.get()
         if active:
             db, current, records = active
